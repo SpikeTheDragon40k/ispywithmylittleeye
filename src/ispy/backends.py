@@ -1,0 +1,76 @@
+"""Answering backends. Each returns {question, answer, confidence, reason}."""
+import base64, io, json, os, subprocess, tempfile
+import requests
+
+PROMPT = ("The image shows a quiz question. Read it and answer it. Reply with ONLY a JSON object: "
+          '{"question": str, "answer": str, "confidence": number 0-1, "reason": str (one short sentence)}. '
+          "For multiple choice, answer with the option text (and letter if present).")
+SCHEMA = {"type": "object", "additionalProperties": False,
+          "required": ["question", "answer", "confidence", "reason"],
+          "properties": {"question": {"type": "string"}, "answer": {"type": "string"},
+                         "confidence": {"type": "number"}, "reason": {"type": "string"}}}
+
+
+def _json(text):
+    """Pull the JSON object out of a model reply (tolerates code fences / chatter)."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1:
+        raise SystemExit(f"ispy: backend gave no JSON: {text[:200]}")
+    d = json.loads(text[start:end + 1])
+    return {"question": str(d.get("question", "")), "answer": str(d.get("answer", "")),
+            "confidence": float(d.get("confidence", 0)), "reason": str(d.get("reason", ""))}
+
+
+def _png(img):
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def claude_cli(img, cfg):
+    fd, path = tempfile.mkstemp(suffix=".png")
+    try:
+        os.write(fd, _png(img)); os.close(fd)
+        p = subprocess.run(["claude", "-p", f"Read the image file {path}. {PROMPT}",
+                            "--allowedTools", "Read", "--output-format", "json"],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit("ispy: 'claude' not found, install Claude Code")
+    finally:
+        os.unlink(path)
+    if p.returncode:
+        raise SystemExit(f"ispy: claude failed: {p.stderr.strip() or p.stdout[:300]}")
+    return _json(json.loads(p.stdout)["result"])
+
+
+def claude_api(img, cfg):
+    try:
+        import anthropic
+    except ImportError:
+        raise SystemExit("ispy: install the extra: pip install 'ispy[api]'")
+    r = anthropic.Anthropic().messages.create(
+        model=cfg.get("model", "claude-opus-5-5"), max_tokens=16000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                         "data": base64.b64encode(_png(img)).decode()}},
+            {"type": "text", "text": PROMPT}]}])
+    if r.stop_reason == "refusal":
+        raise SystemExit("ispy: model refused")
+    return _json(next(b.text for b in r.content if b.type == "text"))
+
+
+def ollama(img, cfg):
+    url = cfg.get("ollama_url", "http://localhost:11434") + "/api/generate"
+    if cfg.get("ollama_ocr"):
+        text = subprocess.run(["tesseract", "-", "-"], input=_png(img), capture_output=True).stdout.decode()
+        body = {"model": cfg.get("ollama_text_model", "qwen2.5:7b"), "prompt": f"Quiz text (OCR):\n{text}\n\n{PROMPT}"}
+    else:
+        body = {"model": cfg.get("ollama_model", "qwen2.5vl:7b"), "prompt": PROMPT,
+                "images": [base64.b64encode(_png(img)).decode()]}
+    r = requests.post(url, json=body | {"stream": False, "format": "json"}, timeout=300)
+    r.raise_for_status()
+    return _json(r.json()["response"])
+
+
+BACKENDS = {"claude-cli": claude_cli, "claude-api": claude_api, "ollama": ollama}

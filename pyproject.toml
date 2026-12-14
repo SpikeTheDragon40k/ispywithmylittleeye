@@ -1,0 +1,17 @@
+[project]
+name = "ispy"
+version = "0.1.0"
+description = "Read a quiz question from a screen region and show the answer"
+requires-python = ">=3.11"
+dependencies = ["mss", "pillow", "imagehash", "requests"]
+
+[project.optional-dependencies]
+api = ["anthropic"]
+overlay = ["PyQt6"]
+
+[project.scripts]
+ispy = "ispy.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
