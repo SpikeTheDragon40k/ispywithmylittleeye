@@ -8,6 +8,7 @@ ispy select                 # pick region, saved to ~/.config/ispy/config.toml
 ispy snap                   # capture saved region and answer (bind this to a hotkey)
 ispy snap --select          # pick + answer in one go
 ispy watch -n 2             # re-answer when the region changes (X11 / wlroots only)
+ispy history               # window with every answer given (live-updating)
 ispy snap --backend ollama  # backends: claude-cli (default), claude-api, ollama
 ```
 
@@ -43,6 +44,8 @@ interval = 2                  # watch, seconds
 hash_threshold = 6            # watch, perceptual-hash distance that counts as "changed"
 unsure_below = 0.6           # lower confidence: "⚠ unsure" + critical notification
 ```
+
+Answers are logged to `~/.local/share/ispy/history.jsonl`; answers under `unsure_below` show in orange.
 
 ## Global shortcut
 
