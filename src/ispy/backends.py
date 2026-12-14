@@ -32,6 +32,7 @@ def claude_cli(img, cfg):
     try:
         os.write(fd, _png(img)); os.close(fd)
         p = subprocess.run(["claude", "-p", f"Read the image file {path}. {PROMPT}",
+                            "--model", cfg.get("cli_model", "haiku"),
                             "--allowedTools", "Read", "--output-format", "json"],
                            capture_output=True, text=True)
     except FileNotFoundError:

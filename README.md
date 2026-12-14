@@ -34,12 +34,14 @@ Backends: `claude-cli` needs [Claude Code](https://claude.com/claude-code) logge
 ```toml
 region = "100,200,800,300"   # written by `ispy select`
 backend = "claude-cli"
+cli_model = "haiku"           # claude-cli: haiku (fast, light) | sonnet | opus (most accurate)
 model = "claude-opus-5-5"     # claude-api
 ollama_model = "qwen2.5vl:7b"
 ollama_ocr = false            # true: tesseract -> ollama_text_model
 ollama_text_model = "qwen2.5:7b"
 interval = 2                  # watch, seconds
 hash_threshold = 6            # watch, perceptual-hash distance that counts as "changed"
+unsure_below = 0.6           # lower confidence: "⚠ unsure" + critical notification
 ```
 
 ## Global shortcut

@@ -20,10 +20,25 @@ def save(cfg):
                               for k, v in cfg.items()))
 
 
-def show(res):
-    print(f"Q: {res['question']}\nA: {res['answer']}  ({res['confidence']:.0%})\n   {res['reason']}")
-    if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "ispy", res["answer"], res["reason"]])
+def notify(title, body="", nid=None, urgency="normal"):
+    """Show or replace a notification; returns its id for replacing later."""
+    if not shutil.which("notify-send"):
+        return None
+    cmd = ["notify-send", "-a", "ispy", "-p", "-u", urgency] + (["-r", nid] if nid else []) + [title, body]
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip() or None
+
+
+def answer(backend, img, cfg):
+    nid = notify("🔍 thinking…")
+    try:
+        res = backend(img, cfg)
+    except SystemExit as e:
+        notify("ispy failed", str(e), nid, "critical")
+        raise
+    unsure = res["confidence"] < cfg.get("unsure_below", 0.6)
+    title = ("⚠ unsure: " if unsure else "") + res["answer"]
+    print(f"Q: {res['question']}\nA: {title}  ({res['confidence']:.0%})\n   {res['reason']}")
+    notify(title, res["reason"], nid, "critical" if unsure else "normal")
     clip = ["wl-copy"] if shutil.which("wl-copy") else ["xclip", "-selection", "clipboard"] if shutil.which("xclip") else None
     if clip:
         subprocess.run(clip, input=res["answer"].encode())
@@ -52,7 +67,7 @@ def main():
     if "region" not in cfg:
         sys.exit("ispy: no region saved, run 'ispy select' first")
     if a.cmd == "snap":
-        return show(backend(capture.grab(kind, cfg["region"]), cfg))
+        return answer(backend, capture.grab(kind, cfg["region"]), cfg)
     if kind not in ("x11", "wlroots"):
         sys.exit("ispy: watch needs silent capture (X11 or wlroots); use 'ispy snap' on a hotkey instead")
     last = None
@@ -61,5 +76,5 @@ def main():
         h = imagehash.phash(img)
         if last is None or h - last > cfg.get("hash_threshold", 6):
             last = h
-            show(backend(img, cfg))
+            answer(backend, img, cfg)
         time.sleep(a.interval or cfg.get("interval", 2))
