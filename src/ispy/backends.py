@@ -1,5 +1,5 @@
 """Answering backends. Each returns {question, answer, confidence, reason}."""
-import base64, io, json, os, re, subprocess, tempfile
+import base64, io, json, os, re, subprocess
 import requests
 
 PROMPT = ("The image shows a quiz question. Read it and answer it. Reply with ONLY a JSON object: "
@@ -42,23 +42,27 @@ def _png(img):
 
 
 def claude_cli(img, cfg):
-    fd, path = tempfile.mkstemp(suffix=".png")
+    # Image goes in on stdin and Claude Code's tools, MCP servers, skills, plugins and default
+    # system prompt are switched off: ~1k tokens and ~2 s per question instead of ~60k and ~6 s.
+    msg = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(_png(img)).decode()}},
+        {"type": "text", "text": PROMPT}]}}
     try:
-        os.write(fd, _png(img)); os.close(fd)
-        p = subprocess.run(["claude", "-p", f"Read the image file {path}. {PROMPT}",
-                            "--model", cfg.get("cli_model", "haiku"),
-                            "--allowedTools", "Read", "--output-format", "json"],
-                           capture_output=True, text=True)
+        p = subprocess.run(["claude", "-p", "--model", cfg.get("cli_model", "haiku"),
+                            "--system-prompt", "You answer quiz questions from screenshots.",
+                            "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
+                            "--no-session-persistence", "--input-format", "stream-json",
+                            "--output-format", "stream-json", "--verbose"],
+                           input=json.dumps(msg), capture_output=True, text=True)
     except FileNotFoundError:
         raise SystemExit("ispy: 'claude' not found, install Claude Code")
-    finally:
-        os.unlink(path)
-    if p.returncode:
+    events = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
+    result = next((e for e in events if e.get("type") == "result"), None)
+    if p.returncode or not result or result.get("is_error"):
         # Truncate error to prevent information leakage
-        error_msg = str(p.stderr).strip()[:500] + "..." if len(str(p.stderr)) > 500 else str(p.stderr).strip()
-        raise SystemExit(f"ispy: claude failed: {error_msg}")
-    res = _json(json.loads(p.stdout)["result"])
-    return sanitize_response(res)
+        err = (p.stderr.strip() or str((result or {}).get("result", "")))[:500]
+        raise SystemExit(f"ispy: claude failed: {err}")
+    return sanitize_response(_json(result["result"]))
 
 
 def claude_api(img, cfg):
