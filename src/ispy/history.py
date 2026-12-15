@@ -2,18 +2,6 @@
 import json
 
 
-def secure_history_path():
-    """Apply secure permissions to history file after creation/modification."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch()
-    # Ensure only owner can read/write (0o600 = -rw-------)
-    try:
-        import os
-        os.chmod(path, 0o600)
-    except Exception:
-        pass
-
-
 def show_history(path):
     try:
         from PyQt6.QtCore import QFileSystemWatcher, Qt
@@ -45,10 +33,9 @@ def show_history(path):
                 t.setItem(r, c, item)
         t.resizeRowsToContents()
 
-    secure_history_path(path)
     load()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch()
+    path.touch(mode=0o600)  # same owner-only permissions ispy uses when writing answers
     watch = QFileSystemWatcher([str(path)])
     watch.fileChanged.connect(lambda _: (load(), watch.addPath(str(path))))  # re-add: some writers replace the file
     t.resize(1100, 600)

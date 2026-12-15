@@ -22,17 +22,6 @@ def save(cfg):
                               for k, v in cfg.items()))
 
 
-def secure_history():
-    """Apply restrictive permissions to the history file after writing."""
-    HISTORY.parent.mkdir(parents=True, exist_ok=True)
-    # Ensure history file exists and has secure permissions (owner read/write only: 0o600 = -rw-------)
-    HISTORY.touch()
-    try:
-        os.chmod(HISTORY, 0o600)
-    except Exception:
-        pass
-
-
 def notify(title, body="", nid=None, urgency="normal"):
     """Show or replace a notification; returns its id for replacing later."""
     if not shutil.which("notify-send"):
