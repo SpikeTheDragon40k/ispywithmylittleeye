@@ -1,6 +1,7 @@
 """Answering backends. Each returns {question, answer, confidence, reason}."""
-import base64, io, json, os, re, subprocess
+import base64, io, json, re, subprocess
 import requests
+from urllib.parse import urlparse
 
 PROMPT = ("The image shows a quiz question. Read it and answer it. Reply with ONLY a JSON object: "
           '{"question": str, "options": [str] (the possible answers shown, empty if none), "answer": str, "confidence": number 0-1, "reason": str (one short sentence)}. '
@@ -82,11 +83,17 @@ def claude_api(img, cfg):
     return _json(next(b.text for b in r.content if b.type == "text"))
 
 
+def ollama_url_ok(url):
+    """HTTPS anywhere; plain HTTP only to this machine, so screenshots never cross the network unencrypted."""
+    u = urlparse(url)
+    return u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1"))
+
+
 def ollama(img, cfg):
-    url = cfg.get("ollama_url", "http://localhost:11434") + "/api/generate"
-    # Enforce HTTPS for remote Ollama instances to prevent man-in-the-middle attacks
-    if not re.search(r'^https?://(localhost|127\.0\.0\.1|\[::1\]|\[fe80:.+\]):', url):
-        raise SystemExit("ispy: remote ollama must use HTTPS or connect to localhost (set ollama_url in config)")
+    url = cfg.get("ollama_url", "http://localhost:11434")
+    if not ollama_url_ok(url):
+        raise SystemExit("ispy: remote ollama must use HTTPS; plain HTTP only for localhost (set ollama_url in config)")
+    url = url.rstrip("/") + "/api/generate"
     if cfg.get("ollama_ocr"):
         text = subprocess.run(["tesseract", "-", "-"], input=_png(img), capture_output=True).stdout.decode()
         body = {"model": cfg.get("ollama_text_model", "qwen2.5:7b"), "prompt": f"Quiz text (OCR):\n{text}\n\n{PROMPT}"}
@@ -95,7 +102,6 @@ def ollama(img, cfg):
                 "images": [base64.b64encode(_png(img)).decode()]}
     # Use HTTPS for remote URLs and respect SSL verification setting
     verify_ssl = cfg.get("ollama_verify_ssl", True)
-    cert_path = os.environ.get("SSL_CERT_FILE") or "/etc/ssl/cert.pem" if hasattr(os, 'environ') else None
     r = requests.post(url, json=body | {"stream": False, "format": "json"}, timeout=300, verify=verify_ssl)
     # Raise for HTTP errors but don't expose full response body
     if r.status_code < 200 or r.status_code >= 400:
